@@ -254,7 +254,7 @@ the job so the input is generated next to the data, run, copy back.
 ## `appa select` — picking frames to label
 
 ```bash
-appa select runs/*.xyz -o to_label.xyz [--charge-key charge] [-r train.xyz] [--size N] [--bw 0.0695]
+appa select runs/*.xyz -o to_label.xyz [--charge-key charge] [-r train.xyz] [--size N] [--bw 0.079]
 ```
 
 Minimum set coverage (Yu, Lordi & Schwalbe-Koda, arXiv:2511.10561; the `quests`
@@ -270,9 +270,10 @@ species-resolved, 6.5 Å, `SOAP_HYPERS`). Docs: *Training set construction*.
   picks from Pt(111)/water MD were dissociated against 5 % of the pool.
   `--allow-dissociated` keeps them. Filter other unphysical frames (DFT
   breakdown flags) in the input files.
-- **`--bw` is in SOAP units**, 0.0695 = the median chemisorbed→physisorbed O
-  distance on 8000 Pt(111)/water frames over sqrt(2 ln 20) = 2.45, i.e. a
-  kernel overlap of 0.05 between the two adsorption states. It depends on the descriptor and
+- **`--bw` is in SOAP units**, 0.079 = the median chemisorbed→physisorbed O
+  distance on 8000 Pt(111)/water frames over sqrt(2 ln 10) = 2.15, i.e. a
+  kernel overlap of 0.1 between the two adsorption states. The number of
+  picks goes roughly as h^-5, so h is also the budget knob. It depends on the descriptor and
   weakly on pool size; the docs show how to measure it. QUESTS's 0.015 is a
   QUESTS-descriptor value and makes the kernel underflow (MSC → farthest-point
   sampling, outliers first).

@@ -23,7 +23,7 @@ Usage: appa select [OPTIONS] PATHS...
 Options:
   -o, --out TEXT        Output XYZ file  [default: selected.xyz]
   --bw FLOAT            Kernel bandwidth in SOAP units (Pt(111)/water value;
-                        see the docs to derive it)  [default: 0.0695]
+                        see the docs to derive it)  [default: 0.079]
   --size INTEGER        Number of structures to select  [default: until every
                         candidate is covered]
   -c, --centres TEXT    Species whose environments are compared (repeat for
@@ -82,11 +82,11 @@ With `--charge-key`, two environments count as equivalent only if their charges 
 
 ### Choosing the bandwidth
 
-The bandwidth sets which environments count as equivalent. For water on a metal, the natural scale is the descriptor distance between the two states an interfacial water can be in: **chemisorbed**, with its O bound to the metal, and **physisorbed**, in the hydrogen-bonded layer above it. Adsorption is the largest structural change in the interface, so a water's environment moves furthest in descriptor space when it adsorbs. We choose the bandwidth so that a chemisorbed and a physisorbed O overlap by only 5 %:
+The bandwidth sets which environments count as equivalent. For water on a metal, the natural scale is the descriptor distance between the two states an interfacial water can be in: **chemisorbed**, with its O bound to the metal, and **physisorbed**, in the hydrogen-bonded layer above it. Adsorption is the largest structural change in the interface, so a water's environment moves furthest in descriptor space when it adsorbs. We choose the bandwidth so that a chemisorbed and a physisorbed O overlap by only 10 %:
 
-$$\exp\left(-\frac{\tilde d_\mathrm{gap}^2}{2h^2}\right) = 0.05 \quad\Rightarrow\quad h = \frac{\tilde d_\mathrm{gap}}{\sqrt{2\ln 20}} \approx \frac{\tilde d_\mathrm{gap}}{2.45}$$
+$$\exp\left(-\frac{\tilde d_\mathrm{gap}^2}{2h^2}\right) = 0.1 \quad\Rightarrow\quad h = \frac{\tilde d_\mathrm{gap}}{\sqrt{2\ln 10}} \approx \frac{\tilde d_\mathrm{gap}}{2.15}$$
 
-where $\tilde d_\mathrm{gap}$ is the median distance from a chemisorbed O to the nearest physisorbed O. Covering the physisorbed state then hardly counts as covering the chemisorbed one, while two O in the same state, at their typical nearest-neighbour distance, still overlap by about 0.35.
+where $\tilde d_\mathrm{gap}$ is the median distance from a chemisorbed O to the nearest physisorbed O. Covering the physisorbed state then hardly counts as covering the chemisorbed one, while two O in the same state, at their typical nearest-neighbour distance, still overlap by about 0.45. The number of structures needed to cover a pool rises steeply as $h$ shrinks, roughly as $h^{-5}$ on Pt(111)/water, so a smaller overlap at the gap quickly costs many more labels.
 
 The example below measures it on AIMD structures of Pt(111) with 24 water molecules at charges from −1.5 to +1.5 e. They are a subset of the RAZOR-qQ training data of N. Bergmann, K. Reuter and N. G. Hörmann ([doi:10.17617/3.MFRV4K](https://doi.org/10.17617/3.MFRV4K), CC BY 4.0; every third structure of `DFT/RAZOR-qQ/AIMD_sampling/structures.xyz`, 334 in all, in `docs/data/razor_qq_aimd.xyz`). Structures with dissociated water are dropped first, as `appa select` does.
 
@@ -154,11 +154,11 @@ def distance_scales(x):
 soap_distances = distance_scales(soap)
 for name, d in soap_distances.items():
     print(f'{name:32s} median {np.median(d):.3f}')
-h_soap = np.median(soap_distances['chemisorbed → physisorbed (gap)']) / np.sqrt(2 * np.log(20))
-print(f'bandwidth h = gap / 2.45 = {h_soap:.3f}')
+h_soap = np.median(soap_distances['chemisorbed → physisorbed (gap)']) / np.sqrt(2 * np.log(10))
+print(f'bandwidth h = gap / 2.15 = {h_soap:.3f}')
 ```
 
-The gap shrinks slowly as the pool grows, because more structures put more environments near the boundary between the two states: by about 12 % for an eight times larger pool. On 8000 structures of Pt(111)/water, including MD at 330 K at 71 charges, it is 0.170, which gives the default `--bw 0.0695`. Measure it on your own candidate pool.
+The gap shrinks slowly as the pool grows, because more structures put more environments near the boundary between the two states: by about 12 % for an eight times larger pool. On 8000 structures of Pt(111)/water, including MD at 330 K at 71 charges, it is 0.170, which gives the default `--bw 0.079`. Measure it on your own candidate pool.
 
 **Why not the QUESTS descriptor?** (Running this comparison needs `pip install quests`.) The default QUESTS descriptor (32 nearest neighbours, 5 Å) needs no settings, but it is species-agnostic: an environment is a sorted list of neighbour distances, with no record of which neighbour is a Pt and which an H. It also has a pitfall for slabs: `quests.descriptor.get_descriptors` falls back to a non-periodic descriptor unless *every* pbc flag is True, so a slab with `pbc="T T F"` loses its in-plane images. `descriptor_pbc` with the cell as it is gives the right result as long as the vacuum is wider than the cutoff.
 
@@ -198,8 +198,8 @@ for row, (name, x, distances) in enumerate((('SOAP', soap, soap_distances), ('QU
     bins = np.linspace(0, np.percentile(np.concatenate(list(distances.values())), 99.5), 50)
     for (label, d), color in zip(distances.items(), ('#257de0', '#f47230', '#666666')):
         ax.hist(d, bins=bins, histtype='step', density=True, color=color, label=label)
-    h = np.median(distances['chemisorbed → physisorbed (gap)']) / np.sqrt(2 * np.log(20))
-    ax.axvline(h, color='k', lw=0.8, ls='--', label=f'h = gap / 2.45 = {h:.3f}')
+    h = np.median(distances['chemisorbed → physisorbed (gap)']) / np.sqrt(2 * np.log(10))
+    ax.axvline(h, color='k', lw=0.8, ls='--', label=f'h = gap / 2.15 = {h:.3f}')
     ax.set(xlabel='distance to nearest neighbour (descriptor units)', ylabel='density', xlim=(0, None))
     ax.legend(fontsize=6)
 fig.tight_layout()
