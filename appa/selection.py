@@ -120,8 +120,10 @@ def has_dissociated_water(atoms: Atoms, max_oh: float = 1.6) -> bool:
     return bool(missing > max(0, 2 * len(o) - len(h)))
 
 
-def kernel_sum(x: np.ndarray, y: np.ndarray, chunk: int = 100_000) -> np.ndarray:
+def kernel_sum(x: np.ndarray, y: np.ndarray, max_elements: int = 2**25) -> np.ndarray:
     """For each row of `x`, the sum over rows of `y` of exp(-|x - y|^2 / 2)."""
+    # rows of x per block, so that a block of distances has at most `max_elements` entries
+    chunk = max(1, max_elements // max(len(y), 1))
     y_sq = (y * y).sum(axis=1)
     out = np.empty(len(x))
     for start in range(0, len(x), chunk):
@@ -141,7 +143,7 @@ def msc(
     bandwidth: float,
     size: Optional[int] = None,
     charges: Optional[Sequence[float]] = None,
-    sigma_q: float = 0.25,
+    sigma_q: float = 0.1,
     reference: Optional[List[np.ndarray]] = None,
     reference_charges: Optional[Sequence[float]] = None,
 ):

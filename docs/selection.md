@@ -23,7 +23,7 @@ Usage: appa select [OPTIONS] PATHS...
 Options:
   -o, --out TEXT        Output XYZ file  [default: selected.xyz]
   --bw FLOAT            Kernel bandwidth in SOAP units (Pt(111)/water value;
-                        see the docs to derive it)  [default: 0.085]
+                        see the docs to derive it)  [default: 0.0695]
   --size INTEGER        Number of structures to select  [default: until every
                         candidate is covered]
   -c, --centres TEXT    Species whose environments are compared (repeat for
@@ -31,7 +31,7 @@ Options:
   --charge-key TEXT     atoms.info key holding the charge; adds a charge axis
                         to the kernel
   --sigma-q FLOAT       Charge width of the kernel, used with --charge-key
-                        [default: 0.25]
+                        [default: 0.1]
   -r, --reference PATH  Structures already in the training set (repeat for
                         several files)
   --allow-dissociated   Keep structures in which more water has lost protons
@@ -78,15 +78,15 @@ MSC rewards the most novel environment, and unphysical states are novel. In MD o
 
 ### Charge
 
-With `--charge-key`, two environments count as equivalent only if their charges are close too: the kernel is multiplied by $\exp(-\Delta q^2 / 2\sigma_q^2)$. This replaces a separate selection per charge, which would need a choice of charge bins and of how to split the budget across them. The default $\sigma_q = 0.25$ e is about the range over which one DFT label at fixed charge informs a charge-conditioned model. Labels at $\Delta q$ = 0.25, 0.5 and 1 e count 0.61, 0.14 and almost 0 of one at the same charge. Without `--charge-key`, all structures are compared on structure alone.
+With `--charge-key`, two environments count as equivalent only if their charges are close too: the kernel is multiplied by $\exp(-\Delta q^2 / 2\sigma_q^2)$. This replaces a separate selection per charge, which would need a choice of charge bins and of how to split the budget across them. The default $\sigma_q = 0.1$ e matches a labelling unit that computes each structure at its own charge and at ±0.1 e, which gives the energy, its charge derivative and the curvature: such a label informs a charge-conditioned model over about that range. Labels at $\Delta q$ = 0.1, 0.2 and 0.3 e count 0.61, 0.14 and 0.01 of one at the same charge. Without `--charge-key`, all structures are compared on structure alone.
 
 ### Choosing the bandwidth
 
-The bandwidth sets which environments count as equivalent. For water on a metal, the natural scale is the descriptor distance between the two states an interfacial water can be in: **chemisorbed**, with its O bound to the metal, and **physisorbed**, in the hydrogen-bonded layer above it. Adsorption is the largest structural change in the interface, so a water's environment moves furthest in descriptor space when it adsorbs. We take the bandwidth as half that distance:
+The bandwidth sets which environments count as equivalent. For water on a metal, the natural scale is the descriptor distance between the two states an interfacial water can be in: **chemisorbed**, with its O bound to the metal, and **physisorbed**, in the hydrogen-bonded layer above it. Adsorption is the largest structural change in the interface, so a water's environment moves furthest in descriptor space when it adsorbs. We choose the bandwidth so that a chemisorbed and a physisorbed O overlap by only 5 %:
 
-$$h = \tfrac{1}{2}\,\tilde d_\mathrm{gap}$$
+$$\exp\left(-\frac{\tilde d_\mathrm{gap}^2}{2h^2}\right) = 0.05 \quad\Rightarrow\quad h = \frac{\tilde d_\mathrm{gap}}{\sqrt{2\ln 20}} \approx \frac{\tilde d_\mathrm{gap}}{2.45}$$
 
-where $\tilde d_\mathrm{gap}$ is the median distance from a chemisorbed O to the nearest physisorbed O. A chemisorbed and a physisorbed O then overlap by $e^{-2} = 0.14$, while two O in the same state overlap by about 0.5. Covering the physisorbed state hardly counts as covering the chemisorbed one.
+where $\tilde d_\mathrm{gap}$ is the median distance from a chemisorbed O to the nearest physisorbed O. Covering the physisorbed state then hardly counts as covering the chemisorbed one, while two O in the same state, at their typical nearest-neighbour distance, still overlap by about 0.35.
 
 The example below measures it on AIMD structures of Pt(111) with 24 water molecules at charges from −1.5 to +1.5 e. They are a subset of the RAZOR-qQ training data of N. Bergmann, K. Reuter and N. G. Hörmann ([doi:10.17617/3.MFRV4K](https://doi.org/10.17617/3.MFRV4K), CC BY 4.0; every third structure of `DFT/RAZOR-qQ/AIMD_sampling/structures.xyz`, 334 in all, in `docs/data/razor_qq_aimd.xyz`). Structures with dissociated water are dropped first, as `appa select` does.
 
@@ -154,11 +154,11 @@ def distance_scales(x):
 soap_distances = distance_scales(soap)
 for name, d in soap_distances.items():
     print(f'{name:32s} median {np.median(d):.3f}')
-h_soap = np.median(soap_distances['chemisorbed → physisorbed (gap)']) / 2
-print(f'bandwidth h = gap / 2 = {h_soap:.3f}')
+h_soap = np.median(soap_distances['chemisorbed → physisorbed (gap)']) / np.sqrt(2 * np.log(20))
+print(f'bandwidth h = gap / 2.45 = {h_soap:.3f}')
 ```
 
-The gap shrinks slowly as the pool grows, because more structures put more environments near the boundary between the two states: by about 12 % for an eight times larger pool. On 8000 structures of Pt(111)/water, including MD at 330 K at 71 charges, it is 0.170, which gives the default `--bw 0.085`. Measure it on your own candidate pool.
+The gap shrinks slowly as the pool grows, because more structures put more environments near the boundary between the two states: by about 12 % for an eight times larger pool. On 8000 structures of Pt(111)/water, including MD at 330 K at 71 charges, it is 0.170, which gives the default `--bw 0.0695`. Measure it on your own candidate pool.
 
 **Why not the QUESTS descriptor?** (Running this comparison needs `pip install quests`.) The default QUESTS descriptor (32 nearest neighbours, 5 Å) needs no settings, but it is species-agnostic: an environment is a sorted list of neighbour distances, with no record of which neighbour is a Pt and which an H. It also has a pitfall for slabs: `quests.descriptor.get_descriptors` falls back to a non-periodic descriptor unless *every* pbc flag is True, so a slab with `pbc="T T F"` loses its in-plane images. `descriptor_pbc` with the cell as it is gives the right result as long as the vacuum is wider than the cutoff.
 
@@ -198,8 +198,8 @@ for row, (name, x, distances) in enumerate((('SOAP', soap, soap_distances), ('QU
     bins = np.linspace(0, np.percentile(np.concatenate(list(distances.values())), 99.5), 50)
     for (label, d), color in zip(distances.items(), ('#257de0', '#f47230', '#666666')):
         ax.hist(d, bins=bins, histtype='step', density=True, color=color, label=label)
-    h = np.median(distances['chemisorbed → physisorbed (gap)']) / 2
-    ax.axvline(h, color='k', lw=0.8, ls='--', label=f'h = gap / 2 = {h:.3f}')
+    h = np.median(distances['chemisorbed → physisorbed (gap)']) / np.sqrt(2 * np.log(20))
+    ax.axvline(h, color='k', lw=0.8, ls='--', label=f'h = gap / 2.45 = {h:.3f}')
     ax.set(xlabel='distance to nearest neighbour (descriptor units)', ylabel='density', xlim=(0, None))
     ax.legend(fontsize=6)
 fig.tight_layout()

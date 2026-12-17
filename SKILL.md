@@ -254,7 +254,7 @@ the job so the input is generated next to the data, run, copy back.
 ## `appa select` — picking frames to label
 
 ```bash
-appa select runs/*.xyz -o to_label.xyz [--charge-key charge] [-r train.xyz] [--size N] [--bw 0.085]
+appa select runs/*.xyz -o to_label.xyz [--charge-key charge] [-r train.xyz] [--size N] [--bw 0.0695]
 ```
 
 Minimum set coverage (Yu, Lordi & Schwalbe-Koda, arXiv:2511.10561; the `quests`
@@ -270,13 +270,14 @@ species-resolved, 6.5 Å, `SOAP_HYPERS`). Docs: *Training set construction*.
   picks from Pt(111)/water MD were dissociated against 5 % of the pool.
   `--allow-dissociated` keeps them. Filter other unphysical frames (DFT
   breakdown flags) in the input files.
-- **`--bw` is in SOAP units**, 0.085 = half the median chemisorbed→physisorbed
-  O distance on 8000 Pt(111)/water frames. It depends on the descriptor and
+- **`--bw` is in SOAP units**, 0.0695 = the median chemisorbed→physisorbed O
+  distance on 8000 Pt(111)/water frames over sqrt(2 ln 20) = 2.45, i.e. a
+  kernel overlap of 0.05 between the two adsorption states. It depends on the descriptor and
   weakly on pool size; the docs show how to measure it. QUESTS's 0.015 is a
   QUESTS-descriptor value and makes the kernel underflow (MSC → farthest-point
   sampling, outliers first).
-- **`--charge-key`** multiplies the kernel by exp(-dq²/2σ_q²), σ_q = 0.25 e by
-  default: one selection over all charges instead of per-charge quotas. Label
+- **`--charge-key`** multiplies the kernel by exp(-dq²/2σ_q²), σ_q = 0.1 e by
+  default (the ±0.1 e stencil of a labelling unit): one selection over all charges instead of per-charge quotas. Label
   each frame at the charge its MD ran at.
 - **`-r`** seeds the coverage with an existing training set, so novelty means
   novel against the dataset. Exact repeats of a labelled geometry are not

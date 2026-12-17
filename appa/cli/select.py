@@ -39,7 +39,7 @@ def describe(structures, centres, species):
 @click.option(
     "--bw",
     type=float,
-    default=0.085,
+    default=0.0695,
     show_default=True,
     help="Kernel bandwidth in SOAP units (Pt(111)/water value; see the docs to derive it)",
 )
@@ -65,7 +65,7 @@ def describe(structures, centres, species):
 @click.option(
     "--sigma-q",
     type=float,
-    default=0.25,
+    default=0.1,
     show_default=True,
     help="Charge width of the kernel, used with --charge-key",
 )
