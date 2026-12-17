@@ -94,24 +94,30 @@ def soap_descriptors(
     return x / np.linalg.norm(x, axis=1, keepdims=True)
 
 
-def has_intact_water(atoms: Atoms, max_oh: float = 1.6) -> bool:
+def has_dissociated_water(atoms: Atoms, max_oh: float = 1.6) -> bool:
     """
-    True if every O owns exactly two H, each H belonging to its nearest O.
+    True if more water has lost protons than the composition forces.
 
-    Catches OH-, H3O+, a bare O and H that is far (> `max_oh` A) from every O,
-    e.g. adsorbed on the surface.
+    Each H belongs to its nearest O within `max_oh` A, or to no O. The protons
+    missing from water are the sum over O of max(0, 2 - n_H): one for an OH-,
+    two for a bare O. The composition forces max(0, 2 N_O - N_H) of them. In
+    pure water nothing may be missing, so an OH-/H3O+ pair counts as
+    dissociated. Excess protons (H3O+, H adsorbed on the surface, H between
+    the two) are allowed, and so are the OH- of a proton-deficient
+    composition.
     """
     o = np.flatnonzero(atoms.symbols == "O")
     h = np.flatnonzero(atoms.symbols == "H")
     if len(o) == 0:
-        return True
+        return False
     owners = []
     for i in h:
         distances = atoms.get_distances(i, o, mic=True)
-        if distances.min() > max_oh:
-            return False
-        owners.append(distances.argmin())
-    return bool(np.all(np.bincount(owners, minlength=len(o)) == 2))
+        if distances.min() <= max_oh:
+            owners.append(distances.argmin())
+    n_h = np.bincount(owners, minlength=len(o))
+    missing = np.maximum(0, 2 - n_h).sum()
+    return bool(missing > max(0, 2 * len(o) - len(h)))
 
 
 def kernel_sum(x: np.ndarray, y: np.ndarray, chunk: int = 100_000) -> np.ndarray:

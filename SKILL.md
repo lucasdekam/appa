@@ -264,7 +264,8 @@ species-resolved, 6.5 Å, `SOAP_HYPERS`). Docs: *Training set construction*.
 
 - **Stops by itself** when the novelty of the pick reaches 0 (every candidate
   has an equivalent environment in the selection); `--size` caps it instead.
-- **Drops dissociated water** (some O not owning two H) before selecting:
+- **Drops dissociated water** (more O-H protons missing than the composition
+  forces: OH-/H3O+ pairs; excess H3O+ or adsorbed H are kept) before selecting:
   MSC rewards the most novel environment, and with QUESTS defaults 38 % of
   picks from Pt(111)/water MD were dissociated against 5 % of the pool.
   `--allow-dissociated` keeps them. Filter other unphysical frames (DFT

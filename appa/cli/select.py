@@ -6,7 +6,7 @@ import numpy as np
 from ase import Atoms
 from ase.io import read, write
 
-from appa.selection import has_intact_water, msc, soap_descriptors
+from appa.selection import has_dissociated_water, msc, soap_descriptors
 
 
 def load_structures(paths) -> List[Atoms]:
@@ -79,7 +79,7 @@ def describe(structures, centres, species):
 @click.option(
     "--allow-dissociated",
     is_flag=True,
-    help="Keep structures in which some O does not own exactly two H",
+    help="Keep structures in which more water has lost protons than the composition forces (e.g. an OH-/H3O+ pair)",
 )
 def select(paths, out, bw, size, centres, charge_key, sigma_q, reference, allow_dissociated):
     """Select structures to label from PATHS (files or directories) by minimum set coverage."""
@@ -91,7 +91,7 @@ def select(paths, out, bw, size, centres, charge_key, sigma_q, reference, allow_
         click.echo(f"Dropped {len(structures) - len(keep)} structures without {'/'.join(centres)} atoms")
     if not allow_dissociated:
         n = len(keep)
-        keep = [s for s in keep if has_intact_water(s)]
+        keep = [s for s in keep if not has_dissociated_water(s)]
         click.echo(f"Dropped {n - len(keep)} structures with dissociated water")
     if not keep:
         click.echo("No structures left to select from")

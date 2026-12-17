@@ -34,8 +34,8 @@ Options:
                         [default: 0.25]
   -r, --reference PATH  Structures already in the training set (repeat for
                         several files)
-  --allow-dissociated   Keep structures in which some O does not own exactly
-                        two H
+  --allow-dissociated   Keep structures in which more water has lost protons
+                        than the composition forces (e.g. an OH-/H3O+ pair)
   --help                Show this message and exit.
 ```
 
@@ -74,7 +74,7 @@ With a too small bandwidth, every $K$ underflows, every environment looks infini
 
 ### Unphysical structures
 
-MSC rewards the most novel environment, and unphysical states are novel. In MD of Pt(111)/water, structures with dissociated water (OH⁻, H₃O⁺, a bare O) were 5 % of the pool but 38 % of the picks with the QUESTS defaults. `appa select` therefore drops every structure in which some O does not own exactly two H, unless you pass `--allow-dissociated`. Filter other unphysical structures, e.g. ones your DFT code flags, before selection.
+MSC rewards the most novel environment, and unphysical states are novel. In MD of Pt(111)/water, structures with dissociated water (OH⁻, H₃O⁺, a bare O) were 5 % of the pool but 38 % of the picks with the QUESTS defaults. `appa select` therefore drops every structure in which more water has lost a proton than its composition forces, unless you pass `--allow-dissociated`. Each H belongs to its nearest O within 1.6 Å. In pure water no O may own fewer than two H, so an OH⁻/H₃O⁺ pair is dropped. Excess protons are allowed: an H₃O⁺, an H adsorbed on the metal, or one in between, as in a Volmer step. Filter other unphysical structures, e.g. ones your DFT code flags, before selection.
 
 ### Charge
 
@@ -94,10 +94,10 @@ The example below measures it on AIMD structures of Pt(111) with 24 water molecu
 import numpy as np
 import matplotlib.pyplot as plt
 from ase.io import read
-from appa.selection import has_intact_water, soap_descriptors
+from appa.selection import has_dissociated_water, soap_descriptors
 
 plt.style.use('data/lucas.mplstyle')
-structures = [a for a in read('data/razor_qq_aimd.xyz', ':') if has_intact_water(a)]
+structures = [a for a in read('data/razor_qq_aimd.xyz', ':') if not has_dissociated_water(a)]
 
 
 def interfacial_oxygens(atoms, cutoff=4.0):
@@ -117,7 +117,7 @@ for i, atoms in enumerate(structures):
 soap = np.concatenate(rows)
 structure = np.array(structure)
 chemisorbed = np.array(height) < 2.6
-print(f'{len(structures)} structures with intact water: {len(soap)} interfacial O, '
+print(f'{len(structures)} structures without dissociated water: {len(soap)} interfacial O, '
       f'of which {chemisorbed.sum()} chemisorbed')
 ```
 
