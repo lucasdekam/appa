@@ -120,15 +120,28 @@ def has_dissociated_water(atoms: Atoms, max_oh: float = 1.6) -> bool:
     return bool(missing > max(0, 2 * len(o) - len(h)))
 
 
-def kernel_sum(x: np.ndarray, y: np.ndarray, max_elements: int = 2**25) -> np.ndarray:
-    """For each row of `x`, the sum over rows of `y` of exp(-|x - y|^2 / 2)."""
+def _squared_norms(x: np.ndarray, max_elements: int = 2**25) -> np.ndarray:
+    """Squared norm of each row, in blocks so that no temporary exceeds `max_elements`."""
+    chunk = max(1, max_elements // max(x.shape[1], 1))
+    return np.concatenate([(c * c).sum(axis=1) for c in np.split(x, range(chunk, len(x), chunk))])
+
+
+def kernel_sum(
+    x: np.ndarray, y: np.ndarray, max_elements: int = 2**25, x_sq: Optional[np.ndarray] = None
+) -> np.ndarray:
+    """For each row of `x`, the sum over rows of `y` of exp(-|x - y|^2 / 2).
+
+    `x_sq`, the squared norms of the rows of `x`, saves recomputing them when `x` is reused.
+    """
     # rows of x per block, so that a block of distances has at most `max_elements` entries
     chunk = max(1, max_elements // max(len(y), 1))
-    y_sq = (y * y).sum(axis=1)
+    y_sq = _squared_norms(y)
+    if x_sq is None:
+        x_sq = _squared_norms(x)
     out = np.empty(len(x))
     for start in range(0, len(x), chunk):
         xc = x[start : start + chunk]
-        d2 = (xc * xc).sum(axis=1)[:, None] + y_sq[None, :] - 2.0 * xc @ y.T
+        d2 = x_sq[start : start + chunk, None] + y_sq[None, :] - 2.0 * xc @ y.T
         out[start : start + chunk] = np.exp(-0.5 * np.maximum(d2, 0.0)).sum(axis=1)
     return out
 
@@ -181,16 +194,25 @@ def msc(
     """
 
     def scale(rows, q):
-        rows = [np.asarray(x, dtype=float) / bandwidth for x in rows]
-        if q is not None:
-            rows = [np.c_[x, np.full(len(x), qi / sigma_q)] for x, qi in zip(rows, q)]
-        # single precision halves the memory; kernel values change by < 0.1 %
-        return [x.astype(np.float32) for x in rows]
+        """All rows divided by h (plus the charge column) in one single-precision array, and a
+        view of it per structure. Single precision halves the memory; kernel values change by
+        < 0.1 %. Filling one preallocated array keeps the peak memory at one copy."""
+        sizes = [len(r) for r in rows]
+        width = np.shape(rows[0])[1] + (q is not None)
+        x = np.empty((sum(sizes), width), dtype=np.float32)
+        start = 0
+        for i, r in enumerate(rows):
+            block = x[start : start + sizes[i]]
+            block[:, : np.shape(r)[1]] = np.asarray(r, dtype=float) / bandwidth
+            if q is not None:
+                block[:, -1] = q[i] / sigma_q
+            start += sizes[i]
+        return x, np.split(x, np.cumsum(sizes)[:-1])
 
-    rows = scale(descriptors, charges)
-    if any(len(x) == 0 for x in rows):
+    if any(len(r) == 0 for r in descriptors):
         raise ValueError("every structure needs at least one descriptor row")
-    x = np.concatenate(rows)
+    x, rows = scale(descriptors, charges)
+    x_sq = _squared_norms(x)
     first_row = np.cumsum([0] + [len(r) for r in rows[:-1]])
     structure_entropy = np.array([entropy(r) for r in rows])
 
@@ -199,7 +221,7 @@ def msc(
     if reference:
         if charges is not None and reference_charges is None:
             raise ValueError("reference_charges is required when charges are given")
-        coverage += kernel_sum(x, np.concatenate(scale(reference, reference_charges)))
+        coverage += kernel_sum(x, scale(reference, reference_charges)[0], x_sq=x_sq)
 
     available = np.ones(len(rows), dtype=bool)
     picks, novelty = [], []
@@ -219,6 +241,6 @@ def msc(
         picks.append(i)
         novelty.append(dH)
         available[i] = False
-        coverage += kernel_sum(x, rows[i])
+        coverage += kernel_sum(x, rows[i], x_sq=x_sq)
 
     return np.array(picks, dtype=int), np.array(novelty)
