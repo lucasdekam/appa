@@ -1,134 +1,133 @@
-from typing import List, Optional
-import glob
-import os
+from pathlib import Path
+from typing import List
 
-import numpy as np
 import click
+import numpy as np
 from ase import Atoms
 from ase.io import read, write
 
-from quests.descriptor import get_descriptors_multicomponent
-from quests.entropy import entropy
-from quests.compression.fps import msc
+from appa.selection import has_intact_water, msc, soap_descriptors
 
 
-def load_dataset(data_dir: str) -> List[Atoms]:
-    dataset = []
-    for pattern in ["*.extxyz", "*.xyz", "*.traj"]:
-        for fname in glob.glob(os.path.join(data_dir, pattern)):
-            loaded = read(fname, ":")
-            if not isinstance(loaded, list):
-                loaded = [loaded]
-            dataset.extend(loaded)
-    return dataset
+def load_structures(paths) -> List[Atoms]:
+    """Every structure in the given files, and in the .xyz/.extxyz/.traj files of the given directories."""
+    files = []
+    for path in map(Path, paths):
+        if path.is_dir():
+            for pattern in ("*.xyz", "*.extxyz", "*.traj"):
+                files += sorted(path.glob(pattern))
+        else:
+            files.append(path)
+    structures = []
+    for f in files:
+        structures += read(f, ":")
+    return structures
 
 
-def filter_by_species(
-    dataset: List[Atoms], allowed_species: Optional[List[str]]
-) -> List[Atoms]:
-    if allowed_species is None:
-        return dataset
-
-    allowed = set(allowed_species)
-
-    filtered = []
-    for atoms in dataset:
-        symbols = set(atoms.symbols)
-        if symbols.issubset(allowed):
-            filtered.append(atoms)
-
-    return filtered
-
-
-def filter_out_isolated_atoms(dataset: List[Atoms]):
-    filtered = []
-    for atoms in dataset:
-        if len(atoms) > 1:
-            filtered.append(atoms)
-    return filtered
+def describe(structures, centres, species):
+    """SOAP rows of the `centres` atoms of each structure."""
+    descriptors = []
+    for atoms in structures:
+        idx = np.flatnonzero(np.isin(atoms.symbols, centres))
+        descriptors.append(soap_descriptors(atoms, idx, species))
+    return descriptors
 
 
 @click.command()
+@click.argument("paths", nargs=-1, required=True, type=click.Path(exists=True))
+@click.option("--out", "-o", default="selected.xyz", show_default=True, help="Output XYZ file")
 @click.option(
-    "--data-dir",
-    "-d",
-    required=True,
-    type=click.Path(exists=True),
-    help="Directory with .extxyz/.xyz/.traj files",
+    "--bw",
+    type=float,
+    default=0.085,
+    show_default=True,
+    help="Kernel bandwidth in SOAP units (Pt(111)/water value; see the docs to derive it)",
 )
 @click.option(
     "--size",
     type=int,
-    default=100,
-    show_default=True,
-    help="Number of structures to select",
+    default=None,
+    help="Number of structures to select  [default: until every candidate is covered]",
 )
 @click.option(
-    "--bw",
-    type=float,
-    default=0.065,
-    show_default=True,
-    help="Bandwidth for entropy estimation kernel",
-)
-@click.option(
-    "--out",
-    "-o",
-    default="selected.xyz",
-    show_default=True,
-    help="Output XYZ file",
-)
-@click.option(
-    "--species",
-    "-s",
+    "--centres",
+    "-c",
     multiple=True,
-    type=str,
-    help="Allowed species (e.g. -s O -s H -s Pt)",
+    default=("O",),
+    show_default=True,
+    help="Species whose environments are compared (repeat for several)",
 )
-def select(data_dir, size, bw, out, species):
-    """Select the most diverse configurations spanning the configuration space
-    using the Maximum Set Coverage algorithm."""
-    dataset = load_dataset(data_dir)
+@click.option(
+    "--charge-key",
+    default=None,
+    help="atoms.info key holding the charge; adds a charge axis to the kernel",
+)
+@click.option(
+    "--sigma-q",
+    type=float,
+    default=0.25,
+    show_default=True,
+    help="Charge width of the kernel, used with --charge-key",
+)
+@click.option(
+    "--reference",
+    "-r",
+    multiple=True,
+    type=click.Path(exists=True),
+    help="Structures already in the training set (repeat for several files)",
+)
+@click.option(
+    "--allow-dissociated",
+    is_flag=True,
+    help="Keep structures in which some O does not own exactly two H",
+)
+def select(paths, out, bw, size, centres, charge_key, sigma_q, reference, allow_dissociated):
+    """Select structures to label from PATHS (files or directories) by minimum set coverage."""
+    structures = load_structures(paths)
+    click.echo(f"Read {len(structures)} structures")
 
-    if not dataset:
-        click.echo("No structures found in data directory")
+    keep = [s for s in structures if np.isin(s.symbols, centres).any()]
+    if len(keep) < len(structures):
+        click.echo(f"Dropped {len(structures) - len(keep)} structures without {'/'.join(centres)} atoms")
+    if not allow_dissociated:
+        n = len(keep)
+        keep = [s for s in keep if has_intact_water(s)]
+        click.echo(f"Dropped {n - len(keep)} structures with dissociated water")
+    if not keep:
+        click.echo("No structures left to select from")
         return
 
-    if species:
-        dataset = filter_by_species(dataset, list(species))
-        click.echo(
-            f"Dataset filtered to {len(dataset)} structures "
-            f"using species={list(species)}"
-        )
+    references = load_structures(reference)
+    species = sorted({int(z) for s in keep + references for z in s.numbers})
+    descriptors = describe(keep, centres, species)
+    reference_descriptors = describe(references, centres, species) if references else None
 
-    dataset = filter_out_isolated_atoms(dataset)
+    charges = reference_charges = None
+    if charge_key is not None:
+        charges = [s.info[charge_key] for s in keep]
+        reference_charges = [s.info[charge_key] for s in references]
 
-    if not dataset:
-        click.echo("No structures left after filtering")
-        return
-
-    # Determine species present (after filtering)
-    species_list = sorted(set(dataset[0].symbols))
-
-    # Compute descriptors for all frames
-    x = [
-        get_descriptors_multicomponent([s], species=species_list).reshape(len(s), -1)
-        for s in dataset
-    ]
-    # x = x.reshape(frames, n_atoms, -1)
-
-    # Compute entropies (one value per structure)
-    entropies = [entropy(element, h=bw) for element in x]
-
-    # Run selection
-    selected_indices = msc(
-        descriptors=[ele for ele in x],
-        entropies=np.array(entropies),
+    picks, novelty = msc(
+        descriptors,
+        bw,
         size=size,
-        h=bw,
+        charges=charges,
+        sigma_q=sigma_q,
+        reference=reference_descriptors,
+        reference_charges=reference_charges,
     )
 
-    selected_structures = [dataset[i] for i in selected_indices]
+    selected = []
+    for rank, (i, dH) in enumerate(zip(picks, novelty)):
+        atoms = keep[i]
+        atoms.info["msc_rank"] = rank
+        atoms.info["msc_novelty"] = dH
+        selected.append(atoms)
+    write(out, selected)
 
-    # Write output
-    write(out, images=selected_structures)
-    click.echo(f"Wrote {len(selected_structures)} structures to {out}")
+    click.echo(f"Wrote {len(selected)} structures to {out}")
+    for k in (1, 10, 100, 1000, 10000):
+        if k <= len(novelty):
+            click.echo(f"  novelty of pick {k}: {novelty[k - 1]:+.2f}")
+    if size is None and len(selected) < len(keep):
+        click.echo("Stopped: every remaining candidate has an equivalent environment in the selection")

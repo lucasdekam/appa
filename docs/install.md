@@ -1,12 +1,16 @@
 # Installation
 
-To install `appa`, 
+To install `appa`, preferably in a clean environment of its own:
 
 ```shell
+conda create -n appa python=3.12 pip
+conda activate appa
 git clone https://github.com/lucasdekam/appa.git
 cd appa
 pip install .
 ```
+
+Install the dependencies with `pip` too, as `pip install .` does, rather than mixing in conda packages. Environments that combine conda's numerical libraries with pip's PyTorch can crash when `appa select` runs.
 
 You'll also need `mdapackmol` and `packmol`, both of which should be available through `pip`; otherwise you can [install packmol from source](https://m3g.github.io/packmol/download.shtml) and add the `packmol` program to PATH in your `.bashrc`. 
 

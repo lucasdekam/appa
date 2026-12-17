@@ -20,7 +20,8 @@ dependencies = [
     "pandas",
     "cp2k-input-tools",
     "click",
-    "quests",
+    "featomic",
+    "metatensor-core",
     "mdanalysis",
 ]
 requires-python = ">=3.9"

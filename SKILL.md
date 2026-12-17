@@ -253,55 +253,39 @@ the job so the input is generated next to the data, run, copy back.
 ## `appa select` — picking frames to label
 
 ```bash
-appa select -d frames_dir/ --size 400 -o selected.xyz [-s O -s H -s Pt] [--bw 0.065]
+appa select runs/*.xyz -o to_label.xyz [--charge-key charge] [-r train.xyz] [--size N] [--bw 0.085]
 ```
 
-QUESTS (`quests`) maximum set coverage: per-atom descriptors (k = 32, 5 Å),
-a per-frame entropy, then greedy `quests.compression.fps.msc`, which picks the
-frame whose most novel environment plus entropy is largest. `-s` filters out
-whole frames by species; it does not select atoms.
+Minimum set coverage (Yu, Lordi & Schwalbe-Koda, arXiv:2511.10561; the `quests`
+algorithm, re-implemented in `appa/selection.py` with identical picks but
+vectorised) on unit-normalised SOAP vectors of every O (featomic; H/O/Pt
+species-resolved, 6.5 Å, `SOAP_HYPERS`). Docs: *Training set construction*.
 
-Four things it does not do yet, all worked out in lorem-q-work's
-`datasets/razor_additional/select_frames.py` (with `bandwidth.py` and the
-README's *Choosing frames*). Move them here when that script moves to a
-central place:
+- **Stops by itself** when the novelty of the pick reaches 0 (every candidate
+  has an equivalent environment in the selection); `--size` caps it instead.
+- **Drops dissociated water** (some O not owning two H) before selecting:
+  MSC rewards the most novel environment, and with QUESTS defaults 38 % of
+  picks from Pt(111)/water MD were dissociated against 5 % of the pool.
+  `--allow-dissociated` keeps them. Filter other unphysical frames (DFT
+  breakdown flags) in the input files.
+- **`--bw` is in SOAP units**, 0.085 = half the median chemisorbed→physisorbed
+  O distance on 8000 Pt(111)/water frames. It depends on the descriptor and
+  weakly on pool size; the docs show how to measure it. QUESTS's 0.015 is a
+  QUESTS-descriptor value and makes the kernel underflow (MSC → farthest-point
+  sampling, outliers first).
+- **`--charge-key`** multiplies the kernel by exp(-dq²/2σ_q²), σ_q = 0.25 e by
+  default: one selection over all charges instead of per-charge quotas. Label
+  each frame at the charge its MD ran at.
+- **`-r`** seeds the coverage with an existing training set, so novelty means
+  novel against the dataset. Exact repeats of a labelled geometry are not
+  removed: drop them before.
 
-- **A descriptor that sees species and angles.** QUESTS's mixed block sorts
-  neighbour distances without knowing which neighbour is which, so water
-  orientation relative to the metal is invisible (5-NN H-up vs H-down at
-  chance), and H vibration in 50 fs moves it further than chemisorption does.
-  A SOAP power spectrum (featomic, H/O/Pt, 6.5 A, unit-normalised) at
-  h = 0.085 separates chemisorbed from physisorbed O 1.5x above the thermal
-  jitter and partly resolves orientation (0.76), at ~5 ms per frame on CPU.
-  QUESTS's `kernel_sum`/`entropy`/`msc` take any vectors, so only the
-  descriptor changes. Set h from the descriptor's own distance scales
-  (`bandwidth.py`), not from appa's 0.065, which is a QUESTS-unit default.
-- **Interfacial rows only.** Keep the descriptor rows of the atoms that
-  matter, e.g. O within 4 Å of the top metal layer. Each row still sees its
-  full environment, and the kernel matrices shrink ~13x: 1150 candidates
-  against 960 seed frames select 400 in ~30 s.
-- **Seeding with existing labels.** `msc` has no seed argument. Start its
-  kernel accumulator from `kernel_sum(candidates, labelled)` instead of 0, so
-  "novel" means novel against the dataset, not only against the other picks
-  (`seeded_msc` there). Without it, a selection happily re-picks what is
-  already labelled. Drop exact repeats of submitted geometries before that.
-- **Charge-aware novelty.** The kernel is Gaussian in descriptor distance, so
-  dividing the rows by h and appending a column `q / sigma_q`, then using unit
-  bandwidth, gives exactly `K_struct * exp(-dq^2 / 2 sigma_q^2)`. A structure
-  then counts as redundant only if a similar one is labelled at a similar
-  charge. `sigma_q ~ 0.25 e`, the stencil spacing, gives overlaps of
-  0.61 / 0.14 / ~0 at dq = 0.25 / 0.5 / 1 e. The frame entropy is unchanged (q
-  is constant in a frame). This replaces hand-set per-charge quotas in
-  multi-charge selections. If candidates are copied onto other charges to
-  choose the labelling charge, keep them within ~0.25 e of the charge their MD
-  ran at: labelling far from it pins the work function (razor_additional
-  cycle 2).
+Cost: ~7 ms per 108-atom frame for SOAP, ~35 s for 1000 picks from 8000
+frames. Rows are float32; 70 000 frames × 24 O × 1080 is ~7 GB, so for pools
+that large thin in time first or run on a node with the memory.
 
-Pre-thin trajectories in time before computing descriptors (one frame per ps
-is plenty). Coverage saturates quickly: in the q = -1 selection (QUESTS descriptor, h = 0.065), each pick's
-most novel environment already had ~10 similar labelled ones by pick 50 and
-~55 by pick 370, so the novelty curve is a good guide to how many frames are
-worth labelling.
+The pt111-capacitance repo's `experiments/phase2_selection` holds the design
+study (descriptor comparison, bandwidth rule, pre-filter, charge column).
 
 ## Gotchas
 
@@ -316,8 +300,9 @@ worth labelling.
 - **`appa convert xtc` needs `system.data` beside the trajectory** to be
   interpretable later, and keeps only positions at 5 decimals. Convert for
   archiving and analysis, not before you are done with velocities.
-- The CLI imports every subcommand at startup, so a broken optional dependency
-  (`quests`/`numba` vs the installed NumPy is the recurring one) takes down
-  *all* of `appa`, including commands that do not use it. If `appa --help`
-  itself traceback, fix the environment — nothing is wrong with the command you
-  were trying to run.
+- The CLI imports every subcommand at startup, so a broken dependency takes
+  down *all* of `appa`, including commands that do not use it. If `appa --help`
+  itself tracebacks, fix the environment — nothing is wrong with the command you
+  were trying to run. Install appa with pip in a clean environment of its own:
+  conda-forge's numerical libraries next to a pip PyTorch have crashed
+  `appa select` (two OpenMP runtimes).
