@@ -38,8 +38,8 @@ Options:
                                   above the top electrode atom, acting on
                                   --wall-species. Default: no wall.
   --wall-species TEXT             Element the wall acts on.  [default: O]
-  --wall-k FLOAT                  Wall spring constant (eV/Å^2), as for `appa
-                                  equilibrate`.  [default: 1.0]
+  --wall-k FLOAT                  Wall spring constant (eV/Å^2).  [default:
+                                  1.0]
   --surface-species TEXT          Electrode element the wall is measured from.
                                   Default: the frozen atoms' element.
   --help                          Show this message and exit.
@@ -90,16 +90,9 @@ cp -r $LOCAL_PATH/* $OUTPUT_PATH
 rm -rf $LOCAL_PATH
 ```
 
-For MACE, you need a different command to run LAMMPS, and you need to convert the `.model` file to a MLIAP-LAMMPS interface model. **The model conversion needs to be run on a GPU with CUDA available.** So better include it in the job:
+From the MD you get a `lammps.dump` file which you can analyze further, or convert to XTC (below).
 
-```sh
-mace_create_lammps_model path/to/mymace.model --format=mliap
-srun /home/ldkam/lammps/build/lmp -k on g 1 -sf kk -pk kokkos newton on neigh half -in input.lmp
-```
-
-If you installed NequIP without kokkos then you should be able to use the same command as for GRACE. Otherwise see the [NequIP LAMMPS interface repo](https://github.com/mir-group/pair_nequip_allegro).
-
-From the MD you get a `lammps.dump` file which you can analyze further. TODO: add a CLI tool to convert to XTC.
+For MACE, NequIP/Allegro and metatomic models, `--architecture` writes the matching `pair_style`; see their own documentation for how to run LAMMPS with them.
 
 ## Charged interfaces with GRACE
 
@@ -187,8 +180,7 @@ energies and forces.
 
 **Wall.** `--wall-distance 10` adds a one-sided harmonic wall 10 Å above the
 top electrode atom, the Hookean plane of the RAZOR MD. Oxygens above the plane
-feel `F = -k (z - z0)`; below it, nothing. `--wall-k` is in eV/Å² as for
-`appa equilibrate`, `--wall-species` defaults to `O`, and the electrode element
+feel `F = -k (z - z0)`; below it, nothing. `--wall-k` is in eV/Å², `--wall-species` defaults to `O`, and the electrode element
 is read off the frozen atoms (`--surface-species` overrides it). It is written as
 
 ```

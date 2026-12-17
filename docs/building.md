@@ -49,55 +49,12 @@ atoms = read('data/interface.xyz')
 view(atoms, viewer='x3d')
 ```
 
-## Pre-equilibration
-`packmol` packs the water molecules in a pretty random way and this is not structurally optimal at all. To equilibrate, you can use `appa equilibrate`, which runs MD at a specified temperature using a NequIP potential you specify. Note that you need to specify a compiled model. Compiling a foundation model was described in the [](#nequip-install) section. The `equilibrate` script uses a harmonic 'wall' to ensure water molecules staying in the water region. The options are:
+## Equilibration
+`packmol` places the water molecules randomly, far from an equilibrium structure. To relax it, run a short MD with `appa lammps` (see [Molecular dynamics](dynamics.md)) and discard that part of the trajectory. A harmonic wall keeps water from evaporating into the vacuum. `appa build` writes a fully periodic cell, and a wall needs a non-periodic z, so set the boundary explicitly. Put the wall a little above the top of the water layer, here 8 Å thick:
 
 ```shell
-Usage: appa equilibrate [OPTIONS] STRUCTURE MODEL
-
-  Equilibrate a structure using ASE MD with a given compiled NequIP model.
-  Uses a harmonic wall to make sure water molecules don't escape into the
-  vacuum region.
-
-Options:
-  --output TEXT        Output name of equilibrated structure  [default:
-                       equilibrated.xyz]
-  --temperature FLOAT  MD temperature in K.  [default: 300.0]
-  --steps INTEGER
-  --z-buffer FLOAT     Wall position from maximum position of input structure
-                       [default: 2.0]
-  --k-wall FLOAT       Wall spring force constant (eV/Å^2)  [default: 1.0]
-  --traj TEXT          Output trajectory name
-  --help               Show this message and exit.
+appa lammps interface.xyz --architecture grace --model final_model --steps 2000 \
+    --boundary "p p f" --wall-distance 10
 ```
 
-Equilibrating the structure shown above for 2000 steps at a temperature of 300K:
-
-```{code-cell} python
-atoms = read('data/equilibrated.xyz')
-atoms.wrap()
-view(atoms, viewer='x3d')
-```
-
-## Example jobscript
-
-```shell
-#!/bin/bash
-#SBATCH --job-name=build
-#SBATCH --partition=gpu_a100
-#SBATCH --nodes=1
-#SBATCH --ntasks=1
-#SBATCH --cpus-per-task=18
-#SBATCH --gpus=1
-#SBATCH --time=1-00:00:00
-
-module purge
-module load 2025
-module load CUDA/12.8.0
-
-source ~/.bashrc
-conda activate nequip
-
-appa build -o interface.xyz --material Pt --size 4 4 4 --d-water 8 --d-vacuum 20 --a 3.94 --coverage 0.0833 --ptop 1
-appa equilibrate interface.xyz ../nequip-oam-l.nequip.pt2 --temperature 300 --steps 2000 --traj equi.traj
-```
+Then either continue from the last frame of `lammps.dump` or treat the first picoseconds of the production run as equilibration.

@@ -18,7 +18,6 @@ dependencies = [
     "pymatgen",
     "pyyaml",
     "pandas",
-    "cp2k-input-tools",
     "click",
     "featomic",
     "metatensor-core",

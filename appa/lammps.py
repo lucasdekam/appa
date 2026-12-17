@@ -322,9 +322,9 @@ class AtomisticSimulation(LammpsInputFile):
 
         Every atom of ``species`` above the plane ``z0 = z_surface + distance``
         feels ``F_z = -k (z - z0)`` (energy ``k (z - z0)^2 / 2``); below the
-        plane it feels nothing. This is the wall `appa equilibrate` uses, and
-        the Hookean plane constraint of the RAZOR MD (Bergmann, Reuter &
-        Hoermann, J. Chem. Phys. 164, 174110 (2026), 10 A above Pt). It keeps
+        plane it feels nothing. This is the Hookean plane constraint of the
+        RAZOR MD (Bergmann, Reuter & Hoermann, J. Chem. Phys. 164, 174110
+        (2026), 10 A above Pt). It keeps
         water from evaporating into the vacuum gap, which matters at elevated
         temperature.
 
@@ -357,7 +357,7 @@ class AtomisticSimulation(LammpsInputFile):
             atoms frozen by the structure's ``FixAtoms`` constraint, i.e. the
             slab that `appa build --fix-layers` fixes.
         k : float, optional
-            Spring constant in eV/Å², as for `appa equilibrate`. Default 1.0.
+            Spring constant in eV/Å². Default 1.0.
         cutoff : float, optional
             How far beyond ``z0`` the spring extends before the hard LAMMPS
             wall, Å. Default 5.0, i.e. 12.5 eV at k = 1: never reached.

@@ -76,7 +76,7 @@ The same three apply to `appa build`, `appa vasp input` and `appa convert xtc`.
 | stage | command | writes |
 |---|---|---|
 | build a slab + water (+ ions, + adsorbed H) | `appa build` | `interface.xyz` |
-| pre-equilibrate the packed water | `appa equilibrate STRUCTURE MODEL` | `equilibrated.xyz` |
+| relax the packed water | `appa lammps interface.xyz ... --boundary "p p f" --wall-distance D`, short run | `lammps.dump` |
 | write the LAMMPS run | `appa lammps INITIAL` | `input.lmp`, `system.data` |
 | (optional) enhanced sampling | `appa plumed volmer` | `plumed.dat` |
 | label configurations with DFT | `appa vasp input` / `appa vasp collect` | VASP dirs / `collected.xyz` |
@@ -87,10 +87,11 @@ The same three apply to `appa build`, `appa vasp input` and `appa convert xtc`.
 drops `tmp.pdb`, `waterbox.xyz` and `packmol.stdout` into the current directory
 — run it in a scratch or run directory, not in a repo root.
 
-Packmol's water is structurally terrible. `appa equilibrate` exists because of
-that: short ASE MD with a harmonic wall that keeps water out of the vacuum gap.
-Skipping it and starting LAMMPS straight from `appa build` output usually blows
-up or wastes the first few ps.
+Packmol's water is structurally terrible. Relax it with a short LAMMPS run
+(`appa lammps`, a few thousand steps) with a harmonic wall that keeps water out
+of the vacuum gap; `appa build` output is fully periodic, so pass
+`--boundary "p p f"` with `--wall-distance`. Continue from the last frame, or
+discard the first few ps of the production run.
 
 ## `appa lammps` — the command you will use most
 
@@ -211,7 +212,7 @@ Four things to know:
   (EXTRA-FIX package). `--damping` is in ps for either thermostat.
 - `--wall-distance D` puts a one-sided harmonic wall D Å above the top frozen
   (electrode) atom, on O by default, `F = -k (z - z0)` above it, as in
-  `appa equilibrate` and the RAZOR MD. It is `fix wall/harmonic zhi` placed
+  the RAZOR MD. It is `fix wall/harmonic zhi` placed
   5 Å beyond the plane with `eps = k/2`. **It needs a non-periodic z**; appa
   raises on `p p p` rather than let LAMMPS fail at run time.
 
@@ -225,7 +226,7 @@ SLURM array index.
 from ase.io import read
 from appa.lammps import AtomisticSimulation, write_array_job_inputs
 
-atoms = read("equilibrated.xyz")
+atoms = read("initial.xyz")
 sims = []
 for q in [-1.0, -0.5, 0.0, 0.5, 1.0]:
     sim = AtomisticSimulation(atoms)

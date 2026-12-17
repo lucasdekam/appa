@@ -117,7 +117,7 @@ from ase.constraints import FixAtoms
     type=float,
     default=1.0,
     show_default=True,
-    help="Wall spring constant (eV/Å^2), as for `appa equilibrate`.",
+    help="Wall spring constant (eV/Å^2).",
 )
 @click.option(
     "--surface-species",
